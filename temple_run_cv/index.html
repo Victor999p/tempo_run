@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Temple Run CV — Hands-Free Pose Endless Runner</title>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose@0.5.1675469404/pose.js" crossorigin="anonymous"></script>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app">
+    <canvas id="gameCanvas"></canvas>
+    <video id="webcamVideo" playsinline muted></video>
+
+    <!-- Live HUD -->
+    <div id="hud">
+      <div class="hud-group">
+        <div class="hud-pill">
+          <span class="hud-label">Time</span>
+          <span class="hud-value cyan" id="hudTime">30.0s</span>
+        </div>
+        <div class="hud-pill">
+          <span class="hud-label">Level</span>
+          <span class="hud-value" id="hudLevel">1</span>
+        </div>
+        <div class="hud-pill">
+          <span class="hud-label">Score</span>
+          <span class="hud-value gold" id="hudScore">0</span>
+        </div>
+        <div class="hud-pill">
+          <span class="hud-label">Distance</span>
+          <span class="hud-value" id="hudDist">0 m</span>
+        </div>
+        <div class="hud-pill">
+          <span class="hud-label">Speed</span>
+          <span class="hud-value cyan" id="hudSpeed">0.0 m/s</span>
+        </div>
+        <div class="hud-pill">
+          <span class="hud-label">Cadence</span>
+          <span class="hud-value" id="hudCadence">0.0 /s</span>
+        </div>
+        <div class="hud-pill">
+          <span class="hud-label">Steps</span>
+          <span class="hud-value" id="hudSteps">0</span>
+        </div>
+        <div class="hud-pill">
+          <span class="hud-label">Coins</span>
+          <span class="hud-value gold" id="hudCoins">0</span>
+        </div>
+      </div>
+
+      <div id="poseBadge">
+        <span id="poseDot"></span>
+        <span id="poseText">CAMERA OFF</span>
+      </div>
+    </div>
+
+    <!-- Corner PiP Camera Feed during active pose run -->
+    <div id="pipWrap">
+      <canvas id="pipCanvas"></canvas>
+    </div>
+
+    <!-- Floating Developer / Test Panel (hidden unless Dev Mode is opened) -->
+    <div id="devPanel" class="hidden">
+      <div class="dev-header">
+        <span>🛠️ Dev Test Panel</span>
+        <button class="btn-mini" id="btnCloseDev">✕</button>
+      </div>
+      <div class="dev-row">
+        <label class="dev-check">
+          <input type="checkbox" id="chkDevAutoRun" checked />
+          <span>Auto-Run</span>
+        </label>
+        <label class="dev-check">
+          <input type="checkbox" id="chkDevGodMode" />
+          <span>God Mode</span>
+        </label>
+      </div>
+      <div class="dev-slider-row">
+        <span>Test Speed: <strong id="devSpeedVal">12.0</strong> m/s</span>
+        <input type="range" id="rngDevSpeed" min="0" max="24" step="0.5" value="12" />
+      </div>
+      <div class="dev-actions">
+        <button class="btn-mini" id="btnSpawnHurdle">+ Hurdle</button>
+        <button class="btn-mini" id="btnSpawnBarrier">+ Barrier</button>
+        <button class="btn-mini" id="btnSpawnPillar">+ Pillar</button>
+        <button class="btn-mini danger" id="btnForceCrash">Crash</button>
+      </div>
+      <div class="dev-keys-hint">
+        Keys: <b>A/D</b> or <b>←/→</b> Lane · <b>W/↑</b> Jump · <b>S/↓</b> Slide · <b>Space</b> Step
+      </div>
+    </div>
+
+    <!-- Centered Stop-Reason Banner -->
+    <div id="stopBanner">
+      <div id="stopBannerTitle">LIFT FEET TO RUN</div>
+      <div id="stopBannerSub">Run in place inside the green Play Zone Box to build speed.</div>
+    </div>
+
+    <!-- Collapsible Bottom-Right Settings Menu -->
+    <div id="settingsDock">
+      <div id="settingsItems">
+        <button class="btn" id="btnOpenDev">🛠️ Dev Test Mode</button>
+        <button class="btn" id="btnDeviceMode">📱 Device: Auto</button>
+        <button class="btn" id="btnCycleDiff">🏆 Level: 1 (Normal)</button>
+        <button class="btn" id="btnOpenConsole">🎛️ Speed &amp; Difficulty</button>
+        <button class="btn" id="btnOpenTutorial">📘 How to Play</button>
+        <button class="btn" id="btnRecalibrate">🎯 Recalibrate</button>
+        <button class="btn" id="btnToggleSound">🔊 Sound: ON</button>
+      </div>
+      <button class="btn" id="btnSettingsToggle">⚙ Settings</button>
+    </div>
+
+    <!-- Calibration & Start Overlay -->
+    <div class="overlay" id="calibOverlay">
+      <div class="card">
+        <div class="card-header">
+          <h1 class="card-title">Temple Run CV</h1>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn" id="btnCalibDevice">📱 Device: Auto</button>
+            <button class="btn" id="btnCalibTutorial">📘 How to Play</button>
+          </div>
+        </div>
+        <p class="card-sub">
+          100% hands-free endless runner powered by MediaPipe Pose. Step back 6–8 feet so your
+          <strong>full body (head to ankles)</strong> fits inside the Play Zone Box.
+        </p>
+
+        <div id="cameraError"></div>
+
+        <div id="calibPreviewWrap">
+          <canvas id="calibCanvas"></canvas>
+        </div>
+
+        <div id="calibStatusBox">
+          <div id="calibStageTitle">Ready to Start Camera</div>
+          <div id="calibStageDesc">Tap Start Camera (Auto-Calibrate) and stand upright inside the dashed box.</div>
+          <div class="progress-track">
+            <div class="progress-fill" id="calibProgress"></div>
+          </div>
+        </div>
+
+        <div class="actions-row">
+          <button class="btn btn-primary" id="btnStartCamera">📷 Start Camera (Auto-Calibrate)</button>
+          <button class="btn btn-dev" id="btnSkipCalibDev">🛠️ Skip Calibration (Dev Keyboard Mode)</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Game Over Overlay -->
+    <div class="overlay hidden" id="gameOverOverlay">
+      <div class="card" style="max-width: 500px; text-align: center;">
+        <h2 class="card-title" style="color: var(--bad); margin-bottom: 6px;">Run Ended!</h2>
+        <p class="card-sub" id="gameOverReason">You hit an obstacle on the temple track.</p>
+
+        <div class="stats-grid">
+          <div class="stat-box">
+            <span class="hud-label">Final Score</span>
+            <div class="hud-value gold" id="goScore">0</div>
+          </div>
+          <div class="stat-box">
+            <span class="hud-label">Distance</span>
+            <div class="hud-value" id="goDist">0 m</div>
+          </div>
+          <div class="stat-box">
+            <span class="hud-label">Total Steps</span>
+            <div class="hud-value cyan" id="goSteps">0</div>
+          </div>
+        </div>
+
+        <div id="goHandsPrompt" style="background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 12px; padding: 12px; margin-bottom: 14px; font-size: 13.5px;">
+          🙅 <strong>Cross Both Arms (X-Pose)</strong> across your chest inside the Play Box to restart hands-free!
+          <div class="progress-track">
+            <div class="progress-fill" id="goRestartProgress"></div>
+          </div>
+        </div>
+
+        <div class="actions-row">
+          <button class="btn btn-primary" id="btnRestartNow">↻ Restart Now</button>
+          <button class="btn" id="btnGoRecalib">🎯 Recalibrate</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Speed & Sensitivity Console Overlay -->
+    <div class="overlay hidden" id="consoleOverlay">
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">Speed &amp; Sensitivity Console</h2>
+          <button class="btn" id="btnConsoleReset">↺ Reset Defaults</button>
+        </div>
+        <p class="card-sub">
+          Tune running responsiveness, obstacle difficulty, and pose thresholds in real time.
+        </p>
+        <div class="actions-row" style="margin-bottom: 14px; justify-content: flex-start;">
+          <button class="btn" id="btnLvl0">Lv 0 (0.5×)</button>
+          <button class="btn" id="btnLvl1">Lv 1 (1.0×)</button>
+          <button class="btn" id="btnLvl2">Lv 2 (1.4×)</button>
+          <button class="btn" id="btnLvl3">Lv 3 (2.0×)</button>
+        </div>
+
+        <div class="slider-grid" id="sliderGrid"></div>
+
+        <div class="actions-row">
+          <button class="btn btn-primary" id="btnConsoleSaveClose">✓ Save &amp; Close</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- How to Play Tutorial Overlay -->
+    <div class="overlay hidden" id="tutorialOverlay">
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">How to Play (Pose Controls)</h2>
+          <button class="btn" id="btnCloseTutorial">✕ Close</button>
+        </div>
+        <p class="card-sub">
+          Keep your full body (head to ankles) inside the dashed <strong>Play Zone Box</strong>. Stepping out or sitting down stops your runner.
+        </p>
+
+        <div class="tut-grid">
+          <div class="tut-card">
+            <svg viewBox="0 0 80 80" fill="none">
+              <circle cx="40" cy="14" r="6" stroke="#38bdf8" stroke-width="3"/>
+              <path d="M40 20v22M40 26l-10 8M40 26l10 8M40 42l-9 18M40 42l9-8 5 10" stroke="#f8fafc" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M18 68h44" stroke="#22c55e" stroke-width="2" stroke-dasharray="4 3"/>
+            </svg>
+            <h4>Run in Place</h4>
+            <p>Alternate lifting left &amp; right feet to accelerate. Stop stepping to decelerate smoothly.</p>
+          </div>
+
+          <div class="tut-card">
+            <svg viewBox="0 0 80 80" fill="none">
+              <circle cx="40" cy="14" r="6" stroke="#38bdf8" stroke-width="3"/>
+              <path d="M40 20v24M40 28H14M40 28l8 12M40 44l-7 20M40 44l7 20" stroke="#f8fafc" stroke-width="3" stroke-linecap="round"/>
+              <path d="M22 20l-8 8 8 8" stroke="#f59e0b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <h4>Switch Lanes</h4>
+            <p>Extend left or right arm straight out at shoulder height. Arms down returns to Center.</p>
+          </div>
+
+          <div class="tut-card">
+            <svg viewBox="0 0 80 80" fill="none">
+              <circle cx="40" cy="12" r="6" stroke="#38bdf8" stroke-width="3"/>
+              <path d="M40 18v20M40 24l-11-9M40 24l11-9M40 38l-8 14M40 38l8 14" stroke="#f8fafc" stroke-width="3" stroke-linecap="round"/>
+              <path d="M40 66V54m-5 5l5-5 5 5" stroke="#22c55e" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <h4>Jump (Hands Up)</h4>
+            <p>Raise both hands above your shoulders to jump over low stone hurdles.</p>
+          </div>
+
+          <div class="tut-card">
+            <svg viewBox="0 0 80 80" fill="none">
+              <circle cx="40" cy="30" r="6" stroke="#38bdf8" stroke-width="3"/>
+              <path d="M40 36v12M40 40l-10 7M40 40l10 7M40 48l-11 8 3 10M40 48l11 8-3 10" stroke="#f8fafc" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M16 20h48" stroke="#f59e0b" stroke-width="4" stroke-linecap="round"/>
+            </svg>
+            <h4>Squat to Slide</h4>
+            <p>Squat down for a single forward slide under orange barriers. Stand up to re-slide.</p>
+          </div>
+        </div>
+
+        <div class="actions-row">
+          <button class="btn btn-primary" id="btnTutDone">Got It</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modular JS Parts (ordered) -->
+  <script defer src="js/config.js"></script>
+  <script defer src="js/audio.js"></script>
+  <script defer src="js/jump/jump.js"></script>
+  <script defer src="js/squat/squat.js"></script>
+  <script defer src="js/pose.js"></script>
+  <script defer src="js/game.js"></script>
+  <script defer src="js/dev.js"></script>
+  <script defer src="js/main.js"></script>
+</body>
+</html>
