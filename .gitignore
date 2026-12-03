@@ -1,2 +1,46 @@
+# ---- macOS ----
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+.fseventsd
+.TemporaryItems
+.apdisk
+.AppleDouble
+.LSOverride
+Icon\r
+.Network Trash Folder
+Network Trash Folder
+Temporary Items
+
+# ---- Environment files ----
+.env
+.env.*
+!.env.example
+!.env.sample
+
+# ---- Node / Vite ----
 node_modules/
-public/models/*
+dist/
+dist-ssr/
+.vite/
+*.local
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# ---- Editors ----
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+*.swp
+*~
+
+# ---- Misc ----
+*.log
+coverage/
+public/models/
+
