@@ -22,6 +22,13 @@ Get **Hand** Landmarker Model from [Mediapipe - Hand](https://developers.google.
 
 **Store** models in `public/models/`
 
+# Installation
+```bash
+git clone https://github.com/Victor999p/tempo_run
+cd tempo_run
+git checkout origin/vitecoded
+```
+
 # Execution
 ## One-time Setup
 You need to install node-modules!
