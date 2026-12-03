@@ -11,20 +11,42 @@
 - `src/game.js` — Pseudo-3D endless runner, 30s countdown, speed deduction on hit + 2.0s invincibility shield
 - `src/dev.js` — Developer Test Mode (skip calibration, keyboard controls, auto-run, god mode, obstacle spawners)
 - `src/main.js` — UI wiring, Level 0–3 & Device Auto-Detect toggles, HUD updates
-- `public/models` - Container for Local Models to be used, no longer rely on internet
+- `scripts/` - Helper scripts for automation
+- `public/models/` - Container for Local Models to be used, no longer rely on internet
 
-# Pre-Requisites
-## Model
-Get Landmarker Model from [Mediapipe](https://developers.google.com/edge/mediapipe/solutions/vision/pose_landmarker#:~:text=Model%20bundle,-Input)
+# ! Pre-Requisites !
+## Model(s)
+Get **Pose** Landmarker Model from [Mediapipe - Pose](https://developers.google.com/edge/mediapipe/solutions/vision/pose_landmarker#:~:text=Model%20bundle,-Input)
 
-**Store** in `public/models/`
+Get **Hand** Landmarker Model from [Mediapipe - Hand](https://developers.google.com/edge/mediapipe/solutions/vision/hand_landmarker#:~:text=Model%20name)
+
+**Store** models in `public/models/`
 
 # Execution
 ## One-time Setup
+You need to install node-modules!
 ```bash
 npm ci
 npm install
 ```
+
+You also **need** a model. For ease of use depending on your setup a couple automation script has been made:
+
+MacOS or POSIX systems:
+```bash
+chmod +x ./scripts/pre-req.sh
+./scripts/pre-req.sh
+```
+
+Windows (Batch)
+```bat
+scripts\pre-req.bat
+```
+
+Windows (Powershell)
+```powershell
+scripts\pre-req.ps1
+``` 
 
 ## Run
 ```bash

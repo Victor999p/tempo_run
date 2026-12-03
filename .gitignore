@@ -42,5 +42,5 @@ pnpm-debug.log*
 # ---- Misc ----
 *.log
 coverage/
-public/models/*
+public/models/*.task
 
