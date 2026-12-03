@@ -1,0 +1,1 @@
+export const NS = (window.TempleRunCV = window.TempleRunCV || {});

@@ -4,8 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Temple Run CV — Hands-Free Pose Endless Runner</title>
-  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose@0.5.1675469404/pose.js" crossorigin="anonymous"></script>
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="src/style.css" />
 </head>
 <body>
   <div id="app">
@@ -47,6 +46,14 @@
           <span class="hud-label">Coins</span>
           <span class="hud-value gold" id="hudCoins">0</span>
         </div>
+        <div class="hud-pill">
+            <span class="hud-label">Left Leg Ratio</span>
+            <div class="hud-value cyan" id="lLegRat">1</div>
+          </div>
+        <div class="hud-pill">
+          <span class="hud-label">Right Leg Ratio</span>
+          <div class="hud-value cyan" id="rLegRat">1</div>
+        </div>
       </div>
 
       <div id="poseBadge">
@@ -75,6 +82,14 @@
           <input type="checkbox" id="chkDevGodMode" />
           <span>God Mode</span>
         </label>
+        <label class="dev-check">
+          <input type="checkbox" id="chkDevKeyInp" />
+          <span>Keyboard Input</span>
+        </label>
+        <label class="dev-check">
+          <input type="checkbox" id="chkDevTimer" />
+          <span>Disable Timer</span>
+        </label>
       </div>
       <div class="dev-slider-row">
         <span>Test Speed: <strong id="devSpeedVal">12.0</strong> m/s</span>
@@ -87,7 +102,7 @@
         <button class="btn-mini danger" id="btnForceCrash">Crash</button>
       </div>
       <div class="dev-keys-hint">
-        Keys: <b>A/D</b> or <b>←/→</b> Lane · <b>W/↑</b> Jump · <b>S/↓</b> Slide · <b>Space</b> Step
+        Keys: <b>A/D</b> or <b>←/→</b> Lane · <b>W/↑</b> Run (Tap)· <b>Space</b> Jump · <b>S/↓</b> Slide · <b>Space</b> Step
       </div>
     </div>
 
@@ -268,13 +283,10 @@
   </div>
 
   <!-- Modular JS Parts (ordered) -->
-  <script defer src="js/config.js"></script>
-  <script defer src="js/audio.js"></script>
-  <script defer src="js/jump/jump.js"></script>
-  <script defer src="js/squat/squat.js"></script>
-  <script defer src="js/pose.js"></script>
-  <script defer src="js/game.js"></script>
-  <script defer src="js/dev.js"></script>
-  <script defer src="js/main.js"></script>
+  <script defer src="/src/config.js"></script>
+  <script defer src="/src/audio.js"></script>
+  <script defer src="/src/game.js"></script>
+  <script defer src="/src/dev.js"></script>
+  <script defer type="module" src="/src/main.js"></script>
 </body>
 </html>

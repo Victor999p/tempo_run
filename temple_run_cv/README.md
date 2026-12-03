@@ -13,9 +13,22 @@
 - `js/main.js` — UI wiring, Level 0–3 & Device Auto-Detect toggles, HUD updates
 - `server.py` — Zero-dependency Python local dev server
 
-## Run Locally
+# Pre-Requisites
+## Model
+Get Landmarker Model from [Mediapipe](https://developers.google.com/edge/mediapipe/solutions/vision/pose_landmarker#:~:text=Model%20bundle,-Input)
+
+**Store** in `public/models/`
+
+# Execution
+## One-time Setup
 ```bash
-python3 server.py
+npm ci
+npm install
 ```
-- **Pose Mode:** `http://localhost:8000`
-- **Dev Test Mode (skips calibration):** `http://localhost:8000/?dev=1`
+
+## Run
+```bash
+npx vite
+```
+
+- runs at *http://localhost:5173*

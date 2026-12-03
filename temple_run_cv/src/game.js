@@ -149,7 +149,7 @@
       if (this.state !== 'RUNNING') return;
 
       // 30-second countdown timer
-      this.timeLeft = Math.max(0, this.timeLeft - dt);
+      this.timeLeft = Math.max(0, this.timeLeft - dt * !NS.dev.disableTimer);
       if (this.timeLeft <= 0) {
         this.triggerGameOver("Time's Up! 30-second run complete.");
         return;
@@ -161,21 +161,24 @@
       const { BASE_MAX_SPEED } = NS.CONST;
       const poseCtrl = NS.poseCtrl;
       const dev = NS.dev;
-      const isDev = dev && dev.enabled;
+      const iskeyInput = dev.keyInput;
 
-      this.lane = isDev ? dev.lane : poseCtrl.targetLane;
+      this.lane = iskeyInput ? dev.lane : poseCtrl.targetLane;
       this.laneX += (this.lane - this.laneX) * Math.min(1, dt * 12);
 
       // Delegate Jump & Squat physics to dedicated modules
-      const canAct = isDev || poseCtrl.fullBodyInBox;
+      const canAct = iskeyInput || poseCtrl.fullBodyInBox;
       NS.jumpCtrl.updatePhysics(dt, canAct, NS.squatCtrl.slideTimer > 0);
-      NS.squatCtrl.updateSlide(dt, canAct, NS.jumpCtrl.isJumping, isDev);
+      NS.squatCtrl.updateSlide(dt, canAct, NS.jumpCtrl.isJumping, iskeyInput);
 
       let targetSpeed = 0;
       if (NS.squatCtrl.slideTimer > 0) {
-        targetSpeed = NS.config.slideSpeed;
-      } else if (isDev) {
+        targetSpeed = this.speed; // NS.config.slideSpeed;
+      } else if (dev.autoRun) {
         targetSpeed = dev.getTargetSpeed();
+      } else if (iskeyInput && dev.addSpeed) {
+        targetSpeed = this.speed + dev.getTargetSpeed();
+        dev.addSpeed = false;
       } else if (poseCtrl.fullBodyInBox && poseCtrl.standingUpright) {
         const ratio = Math.min(1.4, poseCtrl.cadence / NS.config.maxCadenceStepsPerSec);
         targetSpeed = ratio * BASE_MAX_SPEED * NS.config.speedMultiplier;
@@ -197,7 +200,7 @@
       this.spawnEntities();
 
       // Obstacles & Collisions (Speed deduction + Invincibility shield)
-      const isInvincible = this.invincibleTimer > 0 || (isDev && dev.godMode);
+      const isInvincible = this.invincibleTimer > 0 || ( dev.godMode );
       for (const ob of this.obstacles) {
         ob.z -= dz;
         if (!ob.hit && ob.z <= 0.65 && ob.z >= -0.65 && Math.round(this.laneX) === ob.lane) {
@@ -232,7 +235,7 @@
       this.coinItems = this.coinItems.filter((c) => !c.collected && c.z > -2);
 
       // Stop-reason banner (pose mode)
-      if (!isDev && this.speed < 0.15) {
+      if (!iskeyInput && this.speed < 0.15) {
         this.stoppedSeconds += dt;
       } else {
         this.stoppedSeconds = 0;

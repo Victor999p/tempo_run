@@ -5,23 +5,26 @@
   class DevController {
     constructor() {
       this.enabled = false;
-      this.autoRun = true;
+      this.keyInput = false;
+      this.disableTimer = false;
+      this.autoRun = false;
       this.godMode = false;
       this.testSpeed = 12.0;
+      this.addSpeed = false;
       this.lane = 1;
       this.stepTimes = [];
     }
 
     enableAndSkipCalibration() {
       this.enabled = true;
-      NS.sfx.unlock();
+      // NS.sfx.unlock();
       document.getElementById('devPanel').classList.remove('hidden');
-      document.getElementById('calibOverlay').classList.add('hidden');
-      document.getElementById('gameOverOverlay').classList.add('hidden');
-      document.getElementById('pipWrap').style.display = 'none';
-      NS.poseCtrl.statusCode = 'DEV KEYBOARD MODE';
-      NS.poseCtrl.statusColor = '#38bdf8';
-      NS.game.resetState();
+      // document.getElementById('calibOverlay').classList.add('hidden');
+      // document.getElementById('gameOverOverlay').classList.add('hidden');
+      // document.getElementById('pipWrap').style.display = 'none';
+      // NS.poseCtrl.statusCode = 'DEV KEYBOARD MODE';
+      // NS.poseCtrl.statusColor = '#38bdf8';
+      // NS.game.resetState();
       NS.game.state = 'RUNNING';
     }
 
@@ -31,20 +34,23 @@
     }
 
     getTargetSpeed() {
-      const now = performance.now() / 1000;
-      const win = NS.config.cadenceWindowSec;
-      this.stepTimes = this.stepTimes.filter((t) => now - t <= win);
-      NS.poseCtrl.cadence = this.stepTimes.length >= 2 ? this.stepTimes.length / win : 0;
-
-      if (this.autoRun) {
+      if (this.autoRun || this.keyInput) {
         return this.testSpeed;
       }
-      const ratio = Math.min(1.4, NS.poseCtrl.cadence / NS.config.maxCadenceStepsPerSec);
-      return ratio * NS.CONST.BASE_MAX_SPEED * NS.config.speedMultiplier;
+
+
+
+      // const now = performance.now() / 1000;
+      // const win = NS.config.cadenceWindowSec;
+      // this.stepTimes = this.stepTimes.filter((t) => now - t <= win);
+      // NS.poseCtrl.cadence = this.stepTimes.length >= 2 ? this.stepTimes.length / win : 0;
+
+      // const ratio = Math.min(1.4, NS.poseCtrl.cadence / NS.config.maxCadenceStepsPerSec);
+      // return ratio * NS.CONST.BASE_MAX_SPEED * NS.config.speedMultiplier;
     }
 
     handleKeyDown(e) {
-      if (!this.enabled) return;
+      if (!this.keyInput) return;
       const key = e.key.toLowerCase();
 
       if (NS.game.state === 'GAME_OVER' && (key === 'r' || key === ' ')) {
@@ -63,10 +69,15 @@
         this.lane = Math.min(2, this.lane + 1);
       } else if (key === 'w' || e.key === 'ArrowUp') {
         e.preventDefault();
-        NS.jumpCtrl.triggerImmediate();
+        // NS.jumpCtrl.triggerImmediate();
+        this.addSpeed = true;
+
       } else if (key === 's' || e.key === 'ArrowDown') {
-        e.preventDefault();
+        e.preventDefault(); 
         NS.squatCtrl.triggerImmediate();
+      } else if (key === ' ' || e.key === 'ArrowDown') {
+        e.preventDefault(); 
+        NS.jumpCtrl.triggerImmediate();
       } else if (e.key === ' ') {
         e.preventDefault();
         this.stepTimes.push(performance.now() / 1000);
