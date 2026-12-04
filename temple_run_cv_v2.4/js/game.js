@@ -2,23 +2,42 @@
   'use strict';
   const NS = window.TempleRunCV;
 
+  const TUT_STAGE_GOALS = [
+    { target: 15, unit: 'm' },     // Stage 0: Run 15m
+    { target: 2, unit: 'hurdles' }, // Stage 1: Jump 2 hurdles
+    { target: 2, unit: 'barriers' },// Stage 2: Slide 2 barriers
+    { target: 2, unit: 'walls' },   // Stage 3: Switch lanes around 2 walls
+    { target: 2, unit: 'waves' }    // Stage 4: Combined mastery & scoring
+  ];
+
   class GameEngine {
     constructor() {
       this.canvas = document.getElementById('gameCanvas');
       this.ctx = this.canvas.getContext('2d');
       this.viewW = window.innerWidth;
       this.viewH = window.innerHeight;
-      this.state = 'IDLE'; // IDLE | RUNNING | GAME_OVER
+      this.state = 'IDLE'; // IDLE | RUNNING | PAUSED | GAME_OVER
       this.speed = 0;
       this.distance = 0;
       this.elapsed = 0;
       this.timeLeft = NS.CONST.ROUND_DURATION;
       this.isInfinity = false;
+      this.isTutorial = false;
+      this.tutStage = 0;
+      this.tutProgress = 0;
+      this.tutCompleted = false;
       this.activeLanes = 3;
       this.invincibleTimer = 0;
       this.hitFlashTimer = 0;
+      this.coinBagBounce = 0;
+      this.coinBagShake = 0;
       this.stoppedSeconds = 0;
       this.obstacles = [];
+      this.nextWaveId = 1;
+      this.waveHitMap = {};
+      this.waveClearedSet = new Set();
+      this.floatingTexts = [];
+      this.particles = [];
       this.nextSpawnZ = 18;
       this.trackOffset = 0;
       this.lastTime = 0;
@@ -40,17 +59,28 @@
 
     resetState() {
       const lvl = NS.config.level ?? 0;
+      this.isTutorial = (lvl === 0);
       this.isInfinity = (lvl === 4);
-      this.activeLanes = (lvl === 0) ? 1 : 3;
+      this.tutStage = 0;
+      this.tutProgress = 0;
+      this.tutCompleted = false;
+      this.activeLanes = this.isTutorial ? 1 : 3;
       this.speed = 0;
       this.distance = 0;
       this.elapsed = 0;
       this.timeLeft = NS.CONST.ROUND_DURATION;
       this.invincibleTimer = 0;
       this.hitFlashTimer = 0;
+      this.coinBagBounce = 0;
+      this.coinBagShake = 0;
       this.stoppedSeconds = 0;
       this.obstacles = [];
-      this.nextSpawnZ = 18;
+      this.nextWaveId = 1;
+      this.waveHitMap = {};
+      this.waveClearedSet = new Set();
+      this.floatingTexts = [];
+      this.particles = [];
+      this.nextSpawnZ = this.isTutorial ? 10 : 18;
       this.trackOffset = 0;
       NS.legCtrl.reset();
       NS.laneCtrl.reset();
@@ -59,7 +89,7 @@
       NS.rewardCtrl.reset();
       document.getElementById('stopBanner').style.display = 'none';
       const tut = document.getElementById('tutBanner');
-      if (tut) tut.style.display = (lvl === 0) ? 'block' : 'none';
+      if (tut) tut.style.display = this.isTutorial ? 'block' : 'none';
     }
 
     startFromCalibration() {
@@ -112,6 +142,7 @@
       if (tut) tut.style.display = 'none';
       document.getElementById('pipWrap').style.display = 'none';
       document.getElementById('calibOverlay').classList.remove('hidden');
+      if (NS.poseCtrl && NS.poseCtrl.prepareLevelSelectMenu) NS.poseCtrl.prepareLevelSelectMenu();
       if (NS.handCtrl && NS.handCtrl.resetHold) NS.handCtrl.resetHold(0.45);
       if (NS.updateMainMenuStartButtons) NS.updateMainMenuStartButtons();
     }
@@ -132,14 +163,24 @@
 
       const lvl = NS.config.level ?? 0;
       const preset = NS.LEVEL_PRESETS[lvl] || NS.LEVEL_PRESETS[0];
-      document.getElementById('goTitle').textContent = this.isInfinity ? 'Infinity Jog Summary' : `${preset.name} Complete!`;
+      const r = NS.rewardCtrl;
+      document.getElementById('goTitle').textContent = this.isInfinity
+        ? 'Infinity Jog Summary'
+        : (this.isTutorial && this.tutCompleted ? '🎉 Tutorial Mastered!' : `${preset.name} Complete!`);
       document.getElementById('gameOverReason').textContent = this.isInfinity
         ? `${reason} Best Infinity Jog: ${Math.floor(this.bestInfinityDist)} m`
         : reason;
-      document.getElementById('goScore').textContent = Math.floor(NS.rewardCtrl.score);
+      document.getElementById('goScore').textContent = Math.floor(r.score);
       document.getElementById('goDist').textContent = `${Math.floor(this.distance)} m`;
       document.getElementById('goSteps').textContent = NS.legCtrl.totalSteps;
-      
+
+      const breakdownEl = document.getElementById('goScoreBreakdown');
+      if (breakdownEl) {
+        const droppedPart = r.droppedCoins > 0 ? ` · 💸 Dropped -${r.droppedCoins} coins` : '';
+        const streakPart = r.bestStreak > 0 ? ` · 🔥 Best Streak ×${r.bestStreak}` : '';
+        breakdownEl.textContent =
+          `Score = Distance (+${Math.floor(r.distanceScore)}) + Coin Bag (+${Math.floor(r.coinScore)}, ${r.coins} 💰) + Pass Bonus (+${Math.floor(r.bonusScore)})${droppedPart}${streakPart}`;
+      }
 
       const nextBtn = document.getElementById('btnNextLevel');
       if (lvl < 4) {
@@ -154,11 +195,105 @@
     }
 
     spawnTestObstacle(type, zDist = 18) {
-      this.obstacles.push({ lane: NS.laneCtrl.targetLane, z: zDist, type, hit: false });
+      const waveId = this.nextWaveId++;
+      this.obstacles.push({ lane: NS.laneCtrl.targetLane, z: zDist, type, hit: false, waveId });
+    }
+
+    spawnFloatingText(title, subtitle, color, scale = 1.0) {
+      const pp = this.project(NS.laneCtrl.laneX, 0, NS.jumpCtrl.yOffset);
+      this.floatingTexts.push({
+        x: pp.x,
+        y: Math.max(120, pp.y - 135),
+        title,
+        subtitle: subtitle || '',
+        color,
+        scale,
+        age: 0,
+        life: 1.15
+      });
+    }
+
+    spawnPraiseSparkles(color, count = 14) {
+      const pp = this.project(NS.laneCtrl.laneX, 0, NS.jumpCtrl.yOffset);
+      for (let i = 0; i < count; i++) {
+        const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
+        const spd = 90 + Math.random() * 170;
+        this.particles.push({
+          kind: 'SPARKLE',
+          x: pp.x + (Math.random() - 0.5) * 24,
+          y: pp.y - 60 + (Math.random() - 0.5) * 30,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 65,
+          size: 3.5 + Math.random() * 4,
+          color,
+          age: 0,
+          life: 0.65 + Math.random() * 0.3
+        });
+      }
+    }
+
+    spawnCoinSpill(dropCount) {
+      const pp = this.project(NS.laneCtrl.laneX, 0, NS.jumpCtrl.yOffset);
+      const count = Math.max(3, Math.min(10, dropCount * 2));
+      for (let i = 0; i < count; i++) {
+        const dir = (i % 2 === 0 ? 1 : -1) * (0.55 + Math.random() * 0.85);
+        this.particles.push({
+          kind: 'COIN_DROP',
+          x: pp.x + (Math.random() - 0.5) * 18,
+          y: pp.y - 52,
+          vx: dir * (110 + Math.random() * 120),
+          vy: -(180 + Math.random() * 140),
+          size: 8 + Math.random() * 3,
+          color: '#fbbf24',
+          groundY: pp.y + 8,
+          age: 0,
+          life: 1.05 + Math.random() * 0.25
+        });
+      }
+    }
+
+    advanceTutorialStage() {
+      this.tutStage++;
+      this.tutProgress = 0;
+      this.activeLanes = this.tutStage >= 3 ? 3 : 1;
+
+      // Clear distant obstacles from the previous lesson so the next lesson appears right away
+      this.obstacles = this.obstacles.filter((o) => o.z < 10);
+      this.nextSpawnZ = Math.min(this.nextSpawnZ, 17);
+
+      if (NS.sfx && NS.sfx.stageUp) NS.sfx.stageUp();
+      this.spawnFloatingText('✓ LESSON CLEAR!', `Step ${Math.min(5, this.tutStage + 1)}/5 Unlocked`, '#22c55e', 1.15);
+      this.spawnPraiseSparkles('#22c55e', 18);
+    }
+
+    handleTutorialWaveCleared(clearedType) {
+      if (!this.isTutorial || this.tutCompleted) return;
+      const goal = TUT_STAGE_GOALS[this.tutStage];
+      if (!goal) return;
+
+      if (this.tutStage === 1 && clearedType === 'HURDLE') {
+        this.tutProgress++;
+      } else if (this.tutStage === 2 && clearedType === 'BARRIER') {
+        this.tutProgress++;
+      } else if (this.tutStage === 3 && clearedType === 'PILLAR') {
+        this.tutProgress++;
+      } else if (this.tutStage === 4) {
+        this.tutProgress++;
+      } else {
+        return;
+      }
+
+      if (this.tutProgress >= goal.target) {
+        if (this.tutStage < TUT_STAGE_GOALS.length - 1) {
+          this.advanceTutorialStage();
+        } else {
+          this.tutCompleted = true;
+          this.triggerGameOver('Tutorial Mastered! You learned Run, Jump, Slide, Lane Swap, Coin Bag & Scoring!');
+        }
+      }
     }
 
     spawnEntities() {
-      const lvl = NS.config.level ?? 0;
       let rate = Math.max(0.4, NS.config.obstacleSpawnRate || 1.0);
       let amount = Math.min(3, Math.max(1, Math.round(NS.config.obstacleAmount || 1)));
       let wallChance = NS.config.wallChance ?? 0.15;
@@ -173,22 +308,62 @@
       while (this.nextSpawnZ < 58) {
         const z = this.nextSpawnZ;
 
-        // Lv 0 Phase 1 (0-15s): 1-Lane Tutorial (no walls, only Hurdle & Barrier in Center Lane 1)
-        if (lvl === 0 && this.elapsed < 15) {
-          const type = (Math.floor(this.elapsed / 5) % 2 === 1) ? 'HURDLE' : 'BARRIER';
-          this.obstacles.push({ lane: 1, z, type, hit: false });
-          NS.rewardCtrl.spawnForWave(z, type, 1, 1);
-          this.nextSpawnZ += 16;
+        // Lv 0 Tutorial: Mastery-based spawning (Infinity framework — never times out!)
+        if (this.isTutorial) {
+          if (this.tutStage === 0) {
+            // Stage 0: Run in Place — coin trails only so players learn stepping & coin scoring first
+            NS.rewardCtrl.spawnCoinLine(z, 4, 1, 2.2);
+            this.nextSpawnZ += 12.5;
+            continue;
+          }
+          if (this.tutStage === 1) {
+            // Stage 1: Jump Hurdles (1 lane)
+            const waveId = this.nextWaveId++;
+            this.obstacles.push({ lane: 1, z, type: 'HURDLE', hit: false, waveId });
+            NS.rewardCtrl.spawnForWave(z, 'HURDLE', 1, 1);
+            this.nextSpawnZ += 18;
+            continue;
+          }
+          if (this.tutStage === 2) {
+            // Stage 2: Squat to Slide (1 lane)
+            const waveId = this.nextWaveId++;
+            this.obstacles.push({ lane: 1, z, type: 'BARRIER', hit: false, waveId });
+            NS.rewardCtrl.spawnForWave(z, 'BARRIER', 1, 1);
+            this.nextSpawnZ += 18;
+            continue;
+          }
+          if (this.tutStage === 3) {
+            // Stage 3: Switch Lanes & Dodge Impassable Walls (3 lanes)
+            const waveId = this.nextWaveId++;
+            const wallLane = NS.laneCtrl.targetLane;
+            const openChoices = [0, 1, 2].filter((l) => l !== wallLane);
+            const guideLane = openChoices[Math.floor(Math.random() * openChoices.length)];
+            this.obstacles.push({ lane: wallLane, z, type: 'PILLAR', hit: false, waveId });
+            NS.rewardCtrl.spawnForWave(z, 'PILLAR', wallLane, guideLane);
+            this.nextSpawnZ += 18;
+            continue;
+          }
+          // Stage 4: Final mixed 3-lane wave (never blocks all 3 lanes)
+          const waveId = this.nextWaveId++;
+          const mixTypes = ['HURDLE', 'BARRIER', 'PILLAR'];
+          const primaryType = mixTypes[this.tutProgress % mixTypes.length];
+          const primaryLane = NS.laneCtrl.targetLane;
+          const freeChoices = [0, 1, 2].filter((l) => l !== primaryLane);
+          const freeLane = freeChoices[0];
+          this.obstacles.push({ lane: primaryLane, z, type: primaryType, hit: false, waveId });
+          NS.rewardCtrl.spawnForWave(z, primaryType, primaryLane, freeLane);
+          this.nextSpawnZ += 17;
           continue;
         }
 
-        // 3-Lane Spawning: ALWAYS leave at least 1 lane completely open & passable
+        // 3-Lane Spawning (Lv 1–3 & ∞ Infinity): ALWAYS leave at least 1 lane passable
         const lanes = [0, 1, 2];
         for (let i = lanes.length - 1; i > 0; i--) {
           const j = Math.floor(Math.random() * (i + 1));
           [lanes[i], lanes[j]] = [lanes[j], lanes[i]];
         }
 
+        const waveId = this.nextWaveId++;
         const blockedCount = Math.min(3, amount);
         const blocked = lanes.slice(0, blockedCount);
         const passableLane = blockedCount === 3 ? blocked[0] : lanes[blockedCount];
@@ -206,7 +381,7 @@
             else if (roll < wallChance + (1 - wallChance) * 0.5) type = 'HURDLE';
             else type = 'BARRIER';
           }
-          this.obstacles.push({ lane, z, type, hit: false });
+          this.obstacles.push({ lane, z, type, hit: false, waveId });
         });
 
         if (blockedCount === 3) {
@@ -223,45 +398,107 @@
     updateTutorialBanner() {
       const tut = document.getElementById('tutBanner');
       if (!tut) return;
-      if ((NS.config.level ?? 0) !== 0 || this.state !== 'RUNNING') {
+      if (!this.isTutorial || this.state !== 'RUNNING') {
         tut.style.display = 'none';
         return;
       }
       tut.style.display = 'block';
       const tTitle = document.getElementById('tutBannerTitle');
       const tSub = document.getElementById('tutBannerSub');
-      if (this.elapsed < 5) {
+      const tFormula = document.getElementById('tutScoreFormula');
+      const tProg = document.getElementById('tutStageProgress');
+
+      const goal = TUT_STAGE_GOALS[this.tutStage] || TUT_STAGE_GOALS[0];
+      let pct = 0;
+
+      if (this.tutStage === 0) {
         this.activeLanes = 1;
-        tTitle.textContent = 'Lv 0 Tutorial (1/4): Run in Place';
-        tSub.textContent = 'Alternate lifting your left & right feet to jog forward on the single lane.';
-      } else if (this.elapsed < 10) {
+        const distDone = Math.min(goal.target, Math.floor(this.distance));
+        pct = Math.min(100, (this.distance / goal.target) * 100);
+        tTitle.textContent = `Lv 0 Tutorial (1/5): Run in Place — ${distDone}/${goal.target} m`;
+        tSub.textContent = 'Lift your left & right feet alternately (or hold Space / Auto-Run) to jog forward and fill your Coin Bag!';
+      } else if (this.tutStage === 1) {
         this.activeLanes = 1;
-        tTitle.textContent = 'Lv 0 Tutorial (2/4): Jump Hurdles';
-        tSub.textContent = 'Raise BOTH hands above your shoulders (or W / ↑ in Dev Mode) to jump!';
-      } else if (this.elapsed < 15) {
+        pct = Math.min(100, (this.tutProgress / goal.target) * 100);
+        tTitle.textContent = `Lv 0 Tutorial (2/5): Jump Hurdles — ${this.tutProgress}/${goal.target}`;
+        tSub.textContent = 'Raise BOTH hands above your shoulders (or W / ↑) to jump cleanly over red hurdles!';
+      } else if (this.tutStage === 2) {
         this.activeLanes = 1;
-        tTitle.textContent = 'Lv 0 Tutorial (3/4): Squat to Slide';
-        tSub.textContent = 'Squat down (or S / ↓ in Dev Mode) to slide under orange barriers.';
+        pct = Math.min(100, (this.tutProgress / goal.target) * 100);
+        tTitle.textContent = `Lv 0 Tutorial (3/5): Squat to Slide — ${this.tutProgress}/${goal.target}`;
+        tSub.textContent = 'Squat down (or S / ↓) to slide under orange barriers. Stand back up to re-arm!';
+      } else if (this.tutStage === 3) {
+        this.activeLanes = 3;
+        pct = Math.min(100, (this.tutProgress / goal.target) * 100);
+        tTitle.textContent = `Lv 0 Tutorial (4/5): Switch Lanes & Dodge Walls — ${this.tutProgress}/${goal.target}`;
+        tSub.textContent = 'Extend Left or Right arm once (or A/D, ←/→) to SWAP lanes around gray WALLS!';
       } else {
         this.activeLanes = 3;
-        tTitle.textContent = 'Lv 0 Tutorial (4/4): 3 Lanes & Impassable Walls!';
-        tSub.textContent = 'Extend Left or Right arm once to SWAP lanes (stays in lane). Gray WALLS cannot be jumped or slid—swap to an open lane!';
+        pct = Math.min(100, (this.tutProgress / goal.target) * 100);
+        tTitle.textContent = `Lv 0 Tutorial (5/5): Final Mastery — ${this.tutProgress}/${goal.target}`;
+        tSub.textContent = 'Clear 2 more obstacles cleanly to build a streak (GOOD → NICE → EXCELLENT → EXTRAORDINARY) and graduate!';
+      }
+
+      if (tProg) tProg.style.width = `${pct}%`;
+      if (tFormula) {
+        tFormula.textContent = 'Score = Distance (×10/m) + 💰 Coin Bag (×50) + Pass Streak (+25..+150) · Hit = Drop Coins!';
       }
     }
 
     handleObstacleHit(ob) {
       ob.hit = true;
+      if (ob.waveId) this.waveHitMap[ob.waveId] = true;
       NS.sfx.crash();
+
+      const dropped = NS.rewardCtrl.dropCoinsOnHit();
+      if (dropped > 0) {
+        this.coinBagShake = 0.55;
+        this.spawnCoinSpill(dropped);
+        this.spawnFloatingText(`💰 -${dropped} COINS!`, `-${dropped * 50} pts from Coin Bag`, '#ef4444', 1.15);
+      } else {
+        this.coinBagShake = 0.35;
+        this.spawnFloatingText('OUCH!', 'Coin Bag Empty · Shield Active', '#f97316', 0.95);
+      }
+
       this.speed = Math.max(0, this.speed * 0.35 - 1.5);
       this.invincibleTimer = NS.CONST.INVINCIBLE_DURATION;
       this.hitFlashTimer = 0.45;
+    }
+
+    updateEffects(dt) {
+      if (this.coinBagBounce > 0) this.coinBagBounce = Math.max(0, this.coinBagBounce - dt);
+      if (this.coinBagShake > 0) this.coinBagShake = Math.max(0, this.coinBagShake - dt);
+
+      for (const ft of this.floatingTexts) {
+        ft.age += dt;
+        ft.y -= 42 * dt;
+      }
+      this.floatingTexts = this.floatingTexts.filter((ft) => ft.age < ft.life);
+
+      for (const p of this.particles) {
+        p.age += dt;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        if (p.kind === 'COIN_DROP') {
+          p.vy += 680 * dt;
+          if (p.y > p.groundY) {
+            p.y = p.groundY;
+            p.vy = -Math.abs(p.vy) * 0.45;
+            p.vx *= 0.78;
+          }
+        } else {
+          p.vy += 260 * dt;
+        }
+      }
+      this.particles = this.particles.filter((p) => p.age < p.life);
     }
 
     update(dt) {
       if (this.state !== 'RUNNING') return;
 
       this.elapsed += dt;
-      if (!this.isInfinity) {
+      // Only Lv 1–3 use the 30s countdown; Lv 0 (Tutorial) and ∞ Infinity use count-up!
+      if (!this.isInfinity && !this.isTutorial) {
         this.timeLeft = Math.max(0, this.timeLeft - dt);
         if (this.timeLeft <= 0) {
           this.triggerGameOver("Time's Up! 30-second level complete.");
@@ -269,10 +506,9 @@
         }
       }
 
-      this.updateTutorialBanner();
-
       if (this.invincibleTimer > 0) this.invincibleTimer = Math.max(0, this.invincibleTimer - dt);
       if (this.hitFlashTimer > 0) this.hitFlashTimer = Math.max(0, this.hitFlashTimer - dt);
+      this.updateEffects(dt);
 
       const { BASE_MAX_SPEED } = NS.CONST;
       const poseCtrl = NS.poseCtrl;
@@ -307,21 +543,49 @@
       this.trackOffset = (this.trackOffset + dz) % 4;
       this.nextSpawnZ -= dz;
 
+      // Lv 0 Stage 0 advancement (Run 15m)
+      if (this.isTutorial && this.tutStage === 0 && this.distance >= TUT_STAGE_GOALS[0].target) {
+        this.advanceTutorialStage();
+      }
+
+      this.updateTutorialBanner();
       this.spawnEntities();
 
       const isInvincible = this.invincibleTimer > 0 || (isDev && dev.godMode);
       for (const ob of this.obstacles) {
         ob.z -= dz;
         if (!ob.hit && ob.z <= 0.65 && ob.z >= -0.65 && Math.round(NS.laneCtrl.laneX) === ob.lane) {
-          if (isInvincible) { ob.hit = true; continue; }
+          if (isInvincible) {
+            ob.hit = true;
+            if (ob.waveId) this.waveHitMap[ob.waveId] = true;
+            continue;
+          }
           if (ob.type === 'HURDLE' && NS.jumpCtrl.yOffset < 0.72) this.handleObstacleHit(ob);
           else if (ob.type === 'BARRIER' && NS.squatCtrl.slideTimer <= 0) this.handleObstacleHit(ob);
           else if (ob.type === 'PILLAR') this.handleObstacleHit(ob);
         }
+
+        // Clean obstacle wave pass detection (once wave passes behind player at z < -0.65)
+        if (!ob.hit && ob.z < -0.65 && ob.waveId && !this.waveClearedSet.has(ob.waveId) && !this.waveHitMap[ob.waveId]) {
+          this.waveClearedSet.add(ob.waveId);
+          const praise = NS.rewardCtrl.recordObstaclePass();
+          const subText = praise.streak >= 2
+            ? `+${praise.bonus} pts · 🔥 ×${praise.streak}`
+            : `+${praise.bonus} pts`;
+          this.spawnFloatingText(praise.label, subText, praise.color, 1.0 + praise.tier * 0.1);
+          this.spawnPraiseSparkles(praise.color, 10 + praise.tier * 4);
+          if (this.isTutorial) {
+            this.handleTutorialWaveCleared(ob.type);
+            if (this.state !== 'RUNNING') return;
+          }
+        }
       }
       this.obstacles = this.obstacles.filter((o) => o.z > -2);
 
-      NS.rewardCtrl.update(dz, NS.laneCtrl.laneX, NS.jumpCtrl.yOffset, NS.squatCtrl.slideTimer > 0);
+      const collectedNow = NS.rewardCtrl.update(dz, NS.laneCtrl.laneX, NS.jumpCtrl.yOffset, NS.squatCtrl.slideTimer > 0);
+      if (collectedNow > 0) {
+        this.coinBagBounce = 0.25;
+      }
 
       this.stoppedSeconds = (!isDev && this.speed < 0.15) ? this.stoppedSeconds + dt : 0;
       const banner = document.getElementById('stopBanner');
@@ -389,7 +653,7 @@
       ctx.fillStyle = ground;
       ctx.fillRect(0, horizonY, w, h - horizonY);
 
-      // Draw 1-lane road during Lv 0 Phase 1, or full 3-lane road otherwise
+      // Draw 1-lane road during Lv 0 Stages 0–2, or full 3-lane road otherwise
       const leftEdge = this.activeLanes === 1 ? 0.45 : -0.65;
       const rightEdge = this.activeLanes === 1 ? 1.55 : 2.65;
 
@@ -514,6 +778,27 @@
       ctx.beginPath();
       ctx.arc(pp.x, pp.y - ph - 14 * pp.scale, 15 * sizeFactor * pp.scale, 0, Math.PI * 2);
       ctx.fill();
+
+      // Visual Coin Bag pouch on the runner's hip (grows slightly fuller as you collect coins)
+      const bagCoins = NS.rewardCtrl.coins;
+      const bagScale = (1 + Math.min(0.4, bagCoins * 0.018)) * (1 + this.coinBagBounce * 0.6);
+      const bagShakeX = this.coinBagShake > 0 ? Math.sin(performance.now() * 0.06) * 5 : 0;
+      const bagR = 11 * sizeFactor * pp.scale * bagScale;
+      const bagX = pp.x + pw * 0.55 + bagShakeX;
+      const bagY = pp.y - ph * 0.42;
+      ctx.fillStyle = bagCoins > 0 ? '#b45309' : '#475569';
+      ctx.beginPath();
+      ctx.arc(bagX, bagY, bagR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = bagCoins > 0 ? '#fbbf24' : '#94a3b8';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = bagCoins > 0 ? '#fef08a' : '#cbd5e1';
+      ctx.font = `800 ${Math.max(9, Math.floor(bagR * 1.15))}px Inter, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('$', bagX, bagY + 1);
+      ctx.textBaseline = 'alphabetic';
       ctx.restore();
 
       if (inv) {
@@ -526,6 +811,59 @@
         ctx.arc(pp.x, pp.y - ph * 0.55, shieldR, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
+        ctx.restore();
+      }
+
+      // Render Sparkles & Spilled Coin Bag Coins
+      for (const p of this.particles) {
+        const alpha = Math.max(0, 1 - p.age / p.life);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        if (p.kind === 'COIN_DROP') {
+          ctx.fillStyle = '#fbbf24';
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#fef08a';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          ctx.fillStyle = '#92400e';
+          ctx.font = `800 ${Math.max(8, Math.floor(p.size * 1.1))}px Inter, sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('$', p.x, p.y + 0.5);
+        } else {
+          ctx.fillStyle = p.color;
+          ctx.translate(p.x, p.y);
+          ctx.rotate(p.age * 6);
+          ctx.fillRect(-p.size * 0.5, -p.size * 0.5, p.size, p.size);
+        }
+        ctx.restore();
+      }
+
+      // Render Floating Positive Callouts (GOOD / NICE / EXCELLENT / EXTRAORDINARY) & Coin Drops
+      for (const ft of this.floatingTexts) {
+        const t = ft.age / ft.life;
+        const pop = t < 0.15 ? 0.65 + (t / 0.15) * 0.45 : 1.0;
+        const alpha = t > 0.72 ? Math.max(0, 1 - (t - 0.72) / 0.28) : 1;
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.translate(ft.x, ft.y);
+        ctx.scale(ft.scale * pop, ft.scale * pop);
+        ctx.textAlign = 'center';
+        ctx.font = '800 24px Inter, sans-serif';
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = 'rgba(2, 6, 23, 0.85)';
+        ctx.strokeText(ft.title, 0, 0);
+        ctx.fillStyle = ft.color;
+        ctx.fillText(ft.title, 0, 0);
+        if (ft.subtitle) {
+          ctx.font = '700 13px Inter, sans-serif';
+          ctx.lineWidth = 3.5;
+          ctx.strokeText(ft.subtitle, 0, 20);
+          ctx.fillStyle = '#f8fafc';
+          ctx.fillText(ft.subtitle, 0, 20);
+        }
         ctx.restore();
       }
 

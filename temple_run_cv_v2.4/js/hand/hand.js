@@ -136,7 +136,7 @@
         this.updateUI(0);
         return;
       }
-      if (NS.game.state === 'IDLE' && (!NS.poseCtrl || NS.poseCtrl.calibStage !== 4)) {
+      if (NS.game.state === 'IDLE') {
         this.latestLandmarks = null;
         this.allHands = [];
         this.detectedGesture = 'NONE';
@@ -190,38 +190,6 @@
     updateUI(pct) {
       const g = this.detectedGesture;
 
-      // Post-Calibration Level Selection Feedback
-      const menuHint = document.getElementById('handMenuHint');
-      const menuProg = document.getElementById('handMenuProgress');
-      const startBtn = document.getElementById('btnStartCamera');
-      const readyForHandMenu = NS.game.state === 'IDLE' && NS.poseCtrl && NS.poseCtrl.calibStage === 4;
-
-      if (readyForHandMenu) {
-        const fingerMap = { FINGERS_0: 0, FINGERS_1: 1, FINGERS_2: 2, FINGERS_3: 3, FINGERS_4: 4 };
-        const labels = {
-          NONE: 'Show 0–4 fingers to pick a level, then 👍 Thumbs Up to start!',
-          FINGERS_0: '✊ 0 Fingers → Lv 0: Tutorial',
-          FINGERS_1: '☝️ 1 Finger → Lv 1: Basic',
-          FINGERS_2: '✌️ 2 Fingers → Lv 2: Hard',
-          FINGERS_3: '👌 3 Fingers → Lv 3: Walls',
-          FINGERS_4: '🖐️ 4+ Fingers → ∞ Infinity',
-          THUMBS_UP: '👍 Thumbs Up → Start Selected Level!',
-          THUMBS_DOWN: '👎 Thumbs Down'
-        };
-        if (menuHint) menuHint.textContent = labels[g] || labels.NONE;
-        const actionable = (g in fingerMap) || g === 'THUMBS_UP';
-        if (menuProg) menuProg.style.width = actionable ? `${pct}%` : '0%';
-        document.querySelectorAll('#menuLevelGrid .level-btn').forEach((btn) => {
-          const lvl = parseInt(btn.dataset.lvl, 10);
-          btn.classList.toggle('holding', (g in fingerMap) && fingerMap[g] === lvl);
-        });
-        if (startBtn) startBtn.classList.toggle('holding', g === 'THUMBS_UP');
-      } else {
-        if (menuProg) menuProg.style.width = '0%';
-        document.querySelectorAll('#menuLevelGrid .level-btn.holding').forEach((btn) => btn.classList.remove('holding'));
-        if (startBtn) startBtn.classList.remove('holding');
-      }
-
       // Pause Overlay 3-Card Highlighting
       if (NS.game.state === 'PAUSED') {
         const cCont = document.getElementById('pauseCardContinue');
@@ -254,17 +222,7 @@
         NS.game.pause();
         return;
       }
-      if (NS.game.state === 'IDLE') {
-        if (!NS.poseCtrl || NS.poseCtrl.calibStage !== 4) return;
-        const map = { FINGERS_0: 0, FINGERS_1: 1, FINGERS_2: 2, FINGERS_3: 3, FINGERS_4: 4 };
-        if (gesture in map && NS.selectLevelByIndex) {
-          NS.selectLevelByIndex(map[gesture]);
-          NS.sfx.beep(680, 0.08, 'sine', 0.1);
-        } else if (gesture === 'THUMBS_UP') {
-          NS.sfx.calibDone();
-          NS.game.startFromCalibration();
-        }
-      } else if (NS.game.state === 'PAUSED') {
+      if (NS.game.state === 'PAUSED') {
         if (gesture === 'THUMBS_UP') {
           NS.game.resume();
         } else if (gesture === 'THUMBS_DOWN') {

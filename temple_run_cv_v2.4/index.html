@@ -6,7 +6,7 @@
   <title>Temple Run CV — Hands-Free Pose Endless Runner</title>
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose@0.5.1675469404/pose.js" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous"></script>
-  <link rel="stylesheet" href="style.css?v=2.4.2" />
+  <link rel="stylesheet" href="style.css?v=2.5.0" />
 </head>
 <body>
   <div id="app">
@@ -24,9 +24,10 @@
           <span class="hud-label">Level</span>
           <span class="hud-value" id="hudLevel">1</span>
         </div>
-        <div class="hud-pill">
+        <div class="hud-pill" title="Score = Distance (×10/m) + Coin Bag (×50) + Pass Streak Bonus">
           <span class="hud-label">Score</span>
           <span class="hud-value gold" id="hudScore">0</span>
+          <span class="hud-sub" id="hudScoreSub">+10/m · +50/💰</span>
         </div>
         <div class="hud-pill">
           <span class="hud-label">Distance</span>
@@ -44,9 +45,9 @@
           <span class="hud-label">Steps</span>
           <span class="hud-value" id="hudSteps">0</span>
         </div>
-        <div class="hud-pill">
-          <span class="hud-label">Coins</span>
-          <span class="hud-value gold" id="hudCoins">0</span>
+        <div class="hud-pill" id="hudCoinBagPill" title="Coin Bag — hitting an obstacle drops coins!">
+          <span class="hud-label">Coin Bag</span>
+          <span class="hud-value gold" id="hudCoins">💰 0</span>
         </div>
       </div>
 
@@ -96,6 +97,10 @@
     <div id="tutBanner">
       <div id="tutBannerTitle">Lv 0 Tutorial</div>
       <div id="tutBannerSub">Follow the on-screen cue!</div>
+      <div class="progress-track tut-progress-track">
+        <div class="progress-fill" id="tutStageProgress"></div>
+      </div>
+      <div id="tutScoreFormula">Score = Distance (×10/m) + 💰 Coin Bag (×50) + Pass Streak (+25..+150) · Hit = Drop Coins!</div>
     </div>
 
     <!-- Centered Stop-Reason Banner -->
@@ -131,7 +136,7 @@
           </div>
         </div>
         <p class="card-sub" id="calibSubtitle">
-          Calibrate your camera first, then pick a level (<strong>Lv 0–3</strong> or <strong>∞ Infinity Jog</strong>) with hand gestures or a click.
+          Calibrate your camera first, then extend <strong>Left / Right arm</strong> (lane swap) to switch levels and raise <strong>both hands</strong> (jump) to start.
         </p>
 
         <div id="cameraError"></div>
@@ -151,13 +156,13 @@
         <div id="levelSelectSection" class="hidden">
           <div class="calib-ready-badge" id="calibReadyBadge">✅ Calibration Complete — Choose a Level</div>
           <div class="level-grid" id="menuLevelGrid">
-            <button class="btn level-btn active" data-lvl="0">✊ 0: Tutorial</button>
-            <button class="btn level-btn" data-lvl="1">☝️ 1: Basic</button>
-            <button class="btn level-btn" data-lvl="2">✌️ 2: Hard</button>
-            <button class="btn level-btn" data-lvl="3">👌 3: Walls</button>
-            <button class="btn level-btn" data-lvl="4">🖐️ ∞ Infinity</button>
+            <button class="btn level-btn active" data-lvl="0">Lv 0: Tutorial</button>
+            <button class="btn level-btn" data-lvl="1">Lv 1: Basic</button>
+            <button class="btn level-btn" data-lvl="2">Lv 2: Hard</button>
+            <button class="btn level-btn" data-lvl="3">Lv 3: Walls</button>
+            <button class="btn level-btn" data-lvl="4">∞ Infinity</button>
           </div>
-          <div id="handMenuHint" class="hand-hint-pill">Show 0–4 fingers to pick a level, then 👍 Thumbs Up to start!</div>
+          <div id="handMenuHint" class="hand-hint-pill">👈 Extend Left / 👉 Right Arm (Lane Swap) to switch · 🙌 Raise Both Hands (Jump) to start!</div>
           <div class="progress-track hand-hold-track" id="handHoldTrack">
             <div class="progress-fill" id="handMenuProgress"></div>
           </div>
@@ -229,6 +234,7 @@
             <div class="hud-value cyan" id="goSteps">0</div>
           </div>
         </div>
+        <div id="goScoreBreakdown" class="score-breakdown"></div>
 
         <div id="goCamWrap">
           <canvas id="goCamCanvas"></canvas>
@@ -341,6 +347,15 @@
           </div>
         </div>
 
+        <div class="tut-score-box">
+          <h4>💰 Scoring, Coin Bag &amp; Pass Streak</h4>
+          <p>
+            <strong>Distance:</strong> +10 pts/m · <strong>Coin Bag:</strong> +50 pts per coin collected ·
+            <strong>Clean Pass Streak:</strong> <span style="color:#22c55e">GOOD (+25)</span> → <span style="color:#38bdf8">NICE (+50)</span> → <span style="color:#f59e0b">EXCELLENT (+100)</span> → <span style="color:#e879f9">EXTRAORDINARY (+150)</span>.<br/>
+            <strong>Watch out:</strong> Hitting an obstacle spills coins out of your Coin Bag and resets your streak!
+          </p>
+        </div>
+
         <div class="actions-row">
           <button class="btn btn-primary" id="btnTutDone">Got It</button>
         </div>
@@ -349,17 +364,17 @@
   </div>
 
   <!-- Modular JS Parts (ordered) -->
-  <script defer src="js/config.js?v=2.4.2"></script>
-  <script defer src="js/audio.js?v=2.4.2"></script>
-  <script defer src="js/leg/leg.js?v=2.4.2"></script>
-  <script defer src="js/lane/lane.js?v=2.4.2"></script>
-  <script defer src="js/jump/jump.js?v=2.4.2"></script>
-  <script defer src="js/squat/squat.js?v=2.4.2"></script>
-  <script defer src="js/reward/reward.js?v=2.4.2"></script>
-  <script defer src="js/hand/hand.js?v=2.4.2"></script>
-  <script defer src="js/pose.js?v=2.4.2"></script>
-  <script defer src="js/game.js?v=2.4.2"></script>
-  <script defer src="js/dev.js?v=2.4.2"></script>
-  <script defer src="js/main.js?v=2.4.2"></script>
+  <script defer src="js/config.js?v=2.5.0"></script>
+  <script defer src="js/audio.js?v=2.5.0"></script>
+  <script defer src="js/leg/leg.js?v=2.5.0"></script>
+  <script defer src="js/lane/lane.js?v=2.5.0"></script>
+  <script defer src="js/jump/jump.js?v=2.5.0"></script>
+  <script defer src="js/squat/squat.js?v=2.5.0"></script>
+  <script defer src="js/reward/reward.js?v=2.5.0"></script>
+  <script defer src="js/hand/hand.js?v=2.5.0"></script>
+  <script defer src="js/pose.js?v=2.5.0"></script>
+  <script defer src="js/game.js?v=2.5.0"></script>
+  <script defer src="js/dev.js?v=2.5.0"></script>
+  <script defer src="js/main.js?v=2.5.0"></script>
 </body>
 </html>

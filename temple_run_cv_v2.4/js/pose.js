@@ -19,6 +19,11 @@
       this.handsUpStart = 0;
       this.crossArmsStart = 0;
       this.pauseGraceUntil = 0;
+      this._menuLeftArmed = true;
+      this._menuRightArmed = true;
+      this._menuConfirmArmed = false;
+      this._menuConfirmStart = 0;
+      this._menuGraceUntil = 0;
       this.baseline = null;
 
       this.fullBodyInBox = false;
@@ -35,6 +40,11 @@
       this.handsUpStart = 0;
       this.crossArmsStart = 0;
       this.pauseGraceUntil = 0;
+      this._menuLeftArmed = true;
+      this._menuRightArmed = true;
+      this._menuConfirmArmed = false;
+      this._menuConfirmStart = 0;
+      this._menuGraceUntil = 0;
       this.baseline = null;
       if (NS.legCtrl) NS.legCtrl.reset();
       if (NS.laneCtrl) NS.laneCtrl.reset();
@@ -89,7 +99,6 @@
           await this.pose.send({ image: this.video });
           const nowMs = performance.now();
           const needHands =
-            (NS.game.state === 'IDLE' && this.calibStage === 4) ||
             NS.game.state === 'PAUSED' ||
             NS.game.state === 'GAME_OVER' ||
             (NS.game.state === 'RUNNING' && nowMs - (this._lastHandMs || 0) > 100);
@@ -162,8 +171,7 @@
         this.runCalibration(lms, now);
       } else if (this.calibStage === 4) {
         if (NS.game.state === 'IDLE') {
-          this.statusCode = 'SELECT LEVEL';
-          this.statusColor = '#22c55e';
+          this.processLevelSelectPose(lms, now);
         } else {
           this.processGameplayPose(lms, now);
         }
@@ -268,15 +276,145 @@
             this.calibStage = 4;
             this.statusCode = 'SELECT LEVEL';
             this.statusColor = '#22c55e';
+            this._menuLeftArmed = true;
+            this._menuRightArmed = true;
+            this._menuConfirmArmed = false; // Must lower hands once before raising to start
+            this._menuConfirmStart = 0;
+            this._menuGraceUntil = now + 0.5;
             NS.sfx.calibDone();
             NS.jumpCtrl.reset(false);
-            if (NS.handCtrl && NS.handCtrl.resetHold) NS.handCtrl.resetHold(0.6);
+            if (NS.handCtrl && NS.handCtrl.resetHold) NS.handCtrl.resetHold(0.5);
             if (NS.updateMainMenuStartButtons) NS.updateMainMenuStartButtons();
           }
         } else {
           this.handsUpStart = 0;
           progEl.style.width = '0%';
         }
+      }
+    }
+
+    prepareLevelSelectMenu() {
+      this._menuLeftArmed = true;
+      this._menuRightArmed = true;
+      this._menuConfirmArmed = false;
+      this._menuConfirmStart = 0;
+      this._menuGraceUntil = (performance.now() / 1000) + 0.45;
+      const progEl = document.getElementById('handMenuProgress');
+      const startBtn = document.getElementById('btnStartCamera');
+      const hintEl = document.getElementById('handMenuHint');
+      if (progEl) progEl.style.width = '0%';
+      if (startBtn) startBtn.classList.remove('holding');
+      if (hintEl) hintEl.textContent = '👈 Extend Left / 👉 Right Arm (Lane Swap) to switch · 🙌 Raise Both Hands (Jump) to start!';
+    }
+
+    // Post-Calibration Level Select via Body Pose (same arm-swap as lanes + jump/hands-up to start)
+    processLevelSelectPose(lms, now) {
+      this.statusCode = 'SELECT LEVEL';
+      this.statusColor = '#22c55e';
+
+      const hintEl = document.getElementById('handMenuHint');
+      const progEl = document.getElementById('handMenuProgress');
+      const startBtn = document.getElementById('btnStartCamera');
+      if (!this.baseline) return;
+
+      const lSh = lms[11], rSh = lms[12];
+      const lEl = lms[13], rEl = lms[14];
+      const lWr = lms[15], rWr = lms[16];
+      if (!lSh || !rSh || !lEl || !rEl || !lWr || !rWr) return;
+
+      const jumpMargin = NS.config.handsJumpMargin ?? 0.04;
+      const bothHandsUp = lWr.y < lSh.y - jumpMargin && rWr.y < rSh.y - jumpMargin;
+
+      // Require lowering hands once after Stage 3 / menu entry before confirming start
+      if (!bothHandsUp) {
+        this._menuConfirmArmed = true;
+      }
+
+      if (now < (this._menuGraceUntil || 0)) {
+        this._menuConfirmStart = 0;
+        if (progEl) progEl.style.width = '0%';
+        if (startBtn) startBtn.classList.remove('holding');
+        return;
+      }
+
+      // 1. Jump pose (Raise BOTH hands above shoulders for 0.5s) -> Start Selected Level
+      if (bothHandsUp && this._menuConfirmArmed) {
+        this._menuLeftArmed = false;
+        this._menuRightArmed = false;
+        if (!this._menuConfirmStart) this._menuConfirmStart = now;
+        const held = now - this._menuConfirmStart;
+        const pct = Math.min(100, (held / 0.5) * 100);
+        if (progEl) progEl.style.width = `${pct}%`;
+        if (startBtn) startBtn.classList.add('holding');
+        if (hintEl) hintEl.textContent = '🙌 Both Hands Up (Jump) → Starting Selected Level...';
+        if (held >= 0.5) {
+          this._menuConfirmStart = 0;
+          this._menuConfirmArmed = false;
+          if (progEl) progEl.style.width = '0%';
+          if (startBtn) startBtn.classList.remove('holding');
+          NS.sfx.calibDone();
+          NS.game.startFromCalibration();
+          NS.jumpCtrl.reset(false);
+        }
+        return;
+      }
+
+      this._menuConfirmStart = 0;
+      if (progEl) progEl.style.width = '0%';
+      if (startBtn) startBtn.classList.remove('holding');
+
+      if (bothHandsUp && !this._menuConfirmArmed) {
+        if (hintEl) hintEl.textContent = 'Lower your hands, then swap Left/Right arm to switch or raise both hands to start!';
+        return;
+      }
+
+      // 2. Extend Left or Right arm once (exact same motion as lane swap) -> Prev / Next Level
+      const shoulderWidth = Math.max(0.08, Math.abs(rSh.x - lSh.x));
+      const reachMin = shoulderWidth * (1 + (NS.config.armReachFactor ?? 0.45));
+      const armYTol = this.baseline.torso * 0.55;
+
+      const leftExtended =
+        (lSh.x - lWr.x) > reachMin * 0.65 &&
+        Math.abs(lEl.y - lSh.y) < armYTol &&
+        Math.abs(lWr.y - lSh.y) < armYTol;
+      const rightExtended =
+        (rWr.x - rSh.x) > reachMin * 0.65 &&
+        Math.abs(rEl.y - rSh.y) < armYTol &&
+        Math.abs(rWr.y - rSh.y) < armYTol;
+
+      const curLvl = NS.config.level ?? 0;
+      const maxLvl = (NS.LEVEL_PRESETS ? NS.LEVEL_PRESETS.length : 5) - 1;
+
+      if (leftExtended && !rightExtended) {
+        if (this._menuLeftArmed) {
+          const nextLvl = Math.max(0, curLvl - 1);
+          if (nextLvl !== curLvl && NS.selectLevelByIndex) {
+            NS.selectLevelByIndex(nextLvl);
+            NS.sfx.beep(620, 0.08, 'sine', 0.1);
+          }
+          this._menuLeftArmed = false;
+        }
+        if (hintEl) hintEl.textContent = '👈 Left Arm → Previous Level (lower arm to switch again)';
+      } else {
+        this._menuLeftArmed = true;
+      }
+
+      if (rightExtended && !leftExtended) {
+        if (this._menuRightArmed) {
+          const nextLvl = Math.min(maxLvl, curLvl + 1);
+          if (nextLvl !== curLvl && NS.selectLevelByIndex) {
+            NS.selectLevelByIndex(nextLvl);
+            NS.sfx.beep(740, 0.08, 'sine', 0.1);
+          }
+          this._menuRightArmed = false;
+        }
+        if (hintEl) hintEl.textContent = '👉 Right Arm → Next Level (lower arm to switch again)';
+      } else {
+        this._menuRightArmed = true;
+      }
+
+      if (!leftExtended && !rightExtended && hintEl) {
+        hintEl.textContent = '👈 Extend Left / 👉 Right Arm (Lane Swap) to switch · 🙌 Raise Both Hands (Jump) to start!';
       }
     }
 
@@ -442,7 +580,7 @@
           }
         }
       }
-      if (NS.handCtrl && ((NS.game.state === 'IDLE' && this.calibStage === 4) || NS.game.state === 'GAME_OVER' || NS.game.state === 'PAUSED')) {
+      if (NS.handCtrl && (NS.game.state === 'GAME_OVER' || NS.game.state === 'PAUSED')) {
         NS.handCtrl.drawHandOverlay(ctx, w, h);
       }
     }

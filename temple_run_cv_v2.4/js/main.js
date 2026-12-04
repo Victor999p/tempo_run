@@ -33,6 +33,9 @@
     if (NS.game.isInfinity) {
       tEl.textContent = `∞ ${NS.game.elapsed.toFixed(1)}s`;
       tEl.style.color = '#38bdf8';
+    } else if (NS.game.isTutorial) {
+      tEl.textContent = `TUT ${NS.game.elapsed.toFixed(1)}s`;
+      tEl.style.color = '#22c55e';
     } else {
       tEl.textContent = `${NS.game.timeLeft.toFixed(1)}s`;
       tEl.style.color = NS.game.timeLeft <= 5 ? '#ef4444' : '';
@@ -40,11 +43,22 @@
     const lvl = NS.config.level ?? 0;
     document.getElementById('hudLevel').textContent = lvl === 4 ? '∞' : lvl;
     document.getElementById('hudScore').textContent = Math.floor(NS.rewardCtrl.score);
+    const scoreSub = document.getElementById('hudScoreSub');
+    if (scoreSub) {
+      scoreSub.textContent = NS.rewardCtrl.clearStreak >= 2
+        ? `🔥 ×${NS.rewardCtrl.clearStreak} · +10/m · +50/💰`
+        : '+10/m · +50/💰 · +bonus';
+    }
     document.getElementById('hudDist').textContent = `${Math.floor(NS.game.distance)} m`;
     document.getElementById('hudSpeed').textContent = `${NS.game.speed.toFixed(1)} m/s`;
     document.getElementById('hudCadence').textContent = `${NS.legCtrl.cadence.toFixed(1)} /s`;
     document.getElementById('hudSteps').textContent = NS.legCtrl.totalSteps;
-    document.getElementById('hudCoins').textContent = NS.rewardCtrl.coins;
+    document.getElementById('hudCoins').textContent = `💰 ${NS.rewardCtrl.coins}`;
+    const bagPill = document.getElementById('hudCoinBagPill');
+    if (bagPill) {
+      bagPill.classList.toggle('bag-bounce', NS.game.coinBagBounce > 0);
+      bagPill.classList.toggle('bag-shake', NS.game.coinBagShake > 0);
+    }
     document.getElementById('poseText').textContent = NS.poseCtrl.statusCode;
     document.getElementById('poseDot').style.background = NS.poseCtrl.statusColor;
   }
@@ -147,7 +161,7 @@
       const isCalibrated = !isDev && NS.poseCtrl.calibStage === 4 && NS.poseCtrl.cameraActive;
 
       if (isCalibrated) {
-        if (subtitle) subtitle.innerHTML = 'Calibration complete! Pick a level with <strong>0–4 fingers</strong> or a click, then show <strong>👍 Thumbs Up</strong> or press Start.';
+        if (subtitle) subtitle.innerHTML = 'Calibration complete! Extend <strong>Left / Right arm</strong> (lane swap) to switch levels, then raise <strong>both hands</strong> (jump) to start.';
         if (previewWrap) previewWrap.classList.remove('hidden');
         if (statusBox) statusBox.classList.add('hidden');
         if (levelSection) levelSection.classList.remove('hidden');
@@ -163,7 +177,7 @@
           devBtn.classList.add('btn-dev');
         }
       } else if (isDev) {
-        if (subtitle) subtitle.innerHTML = 'Dev Keyboard Mode active. Choose a level below (or press keys <strong>0–4</strong>) and start your run.';
+        if (subtitle) subtitle.innerHTML = 'Dev Keyboard Mode active. Use <strong>A/D</strong> or <strong>←/→</strong> to switch levels, and <strong>W/↑</strong> (or <strong>Enter</strong>) to start.';
         if (previewWrap) previewWrap.classList.add('hidden');
         if (statusBox) statusBox.classList.add('hidden');
         if (levelSection) levelSection.classList.remove('hidden');
@@ -179,7 +193,7 @@
           devBtn.classList.remove('btn-dev');
         }
       } else {
-        if (subtitle) subtitle.innerHTML = 'Calibrate your camera first, then pick a level (<strong>Lv 0–3</strong> or <strong>∞ Infinity Jog</strong>) with hand gestures or a click.';
+        if (subtitle) subtitle.innerHTML = 'Calibrate your camera first, then extend <strong>Left / Right arm</strong> (lane swap) to switch levels and raise <strong>both hands</strong> (jump) to start.';
         if (previewWrap) previewWrap.classList.remove('hidden');
         if (statusBox) statusBox.classList.remove('hidden');
         if (levelSection) levelSection.classList.add('hidden');

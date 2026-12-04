@@ -50,7 +50,7 @@
   window.TempleRunCV.DEFAULT_CONFIG = DEFAULT_CONFIG;
   window.TempleRunCV.SLIDER_DEFS = SLIDER_DEFS;
   window.TempleRunCV.config = config;
-  window.TempleRunCV.APP_VERSION = 'v2.4.0';
+  window.TempleRunCV.APP_VERSION = 'v2.5.0';
   window.TempleRunCV.CONST = {
     PLAY_BOX: { xMin: 0.16, xMax: 0.84, yMin: 0.03, yMax: 0.97 },
     REQUIRED_LANDMARKS: [0, 11, 12, 23, 24, 25, 26, 27, 28],

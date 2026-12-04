@@ -58,12 +58,19 @@
       if (!this.enabled) return;
 
       if (NS.game.state === 'IDLE') {
-        if (['0', '1', '2', '3', '4'].includes(key) && NS.selectLevelByIndex) {
+        const curLvl = NS.config.level ?? 0;
+        const maxLvl = (NS.LEVEL_PRESETS ? NS.LEVEL_PRESETS.length : 5) - 1;
+        if ((key === 'a' || e.key === 'ArrowLeft') && NS.selectLevelByIndex) {
           e.preventDefault();
-          NS.selectLevelByIndex(parseInt(key, 10));
+          NS.selectLevelByIndex(Math.max(0, curLvl - 1));
           return;
         }
-        if (key === 'enter') {
+        if ((key === 'd' || e.key === 'ArrowRight') && NS.selectLevelByIndex) {
+          e.preventDefault();
+          NS.selectLevelByIndex(Math.min(maxLvl, curLvl + 1));
+          return;
+        }
+        if (key === 'enter' || key === 'w' || e.key === 'ArrowUp') {
           e.preventDefault();
           this.enableAndSkipCalibration();
           return;
